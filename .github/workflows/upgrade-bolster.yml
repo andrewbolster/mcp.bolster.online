@@ -27,20 +27,30 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Read the resolved bolster version
+        id: resolved
+        run: |
+          # uv resolves the newest release on PyPI, which can be newer than the dispatched one
+          v=$(awk '/^name = "bolster"$/ {getline; gsub(/"/, "", $3); print $3; exit}' uv.lock)
+          echo "version=v${v}" >> "$GITHUB_OUTPUT"
+
       - name: Create pull request
         if: steps.diff.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "chore: bump bolster to ${{ github.event.client_payload.version }}"
-          title: "chore: bump bolster to ${{ github.event.client_payload.version }}"
+          commit-message: "chore: bump bolster to ${{ steps.resolved.outputs.version }}"
+          title: "chore: bump bolster to ${{ steps.resolved.outputs.version }}"
           body: |
             Automated dependency bump triggered by the bolster release.
 
             **Release**: ${{ github.event.client_payload.release_url }}
-            **Version**: `${{ github.event.client_payload.version }}`
+            **Dispatched version**: `${{ github.event.client_payload.version }}`
+            **Resolved in uv.lock**: `${{ steps.resolved.outputs.version }}`
+
+            One rolling PR: each release updates this branch and title in place instead of opening a new PR.
 
             CI will run the full test suite including the bolster integration tests.
             Merge once green.
-          branch: "deps/bolster-${{ github.event.client_payload.version }}"
+          branch: "deps/bolster-latest"
           labels: dependencies
