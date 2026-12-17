@@ -130,7 +130,7 @@ wheels = [
 
 [[package]]
 name = "bolster"
-version = "0.13.3"
+version = "0.13.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -159,9 +159,9 @@ dependencies = [
     { name = "tqdm" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a3/ab/a8453dee50c65a3fde34a693fe915170eae648ff1c6b1e7c6e6d00bf8c8b/bolster-0.13.3.tar.gz", hash = "sha256:40868f0109c204ab710d717b7b21bab3e3e4bcf99e2a85585b33930cb1a077aa", size = 918994, upload-time = "2026-12-15T18:17:43.223Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0c/89/729e7722c2e3f3a48b3c6dfe960c1d140681ca1083a607fc8403a221bb42/bolster-0.13.6.tar.gz", hash = "sha256:e0bc5c1772acf4d2fb1365e90d16316416e73c97c8f196c35f1cc39d76686684", size = 935695, upload-time = "2026-12-16T17:57:27.516Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/62/36/7dac5ff0cf59be54abefeb963345355be08ffb42363a4f6f71be13cf67cb/bolster-0.13.3-py3-none-any.whl", hash = "sha256:a8ac27f61f335630aeb28983caee6a81ff9c72084b627597678e6cca0c0e5276", size = 1075677, upload-time = "2026-12-15T18:17:41.31Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/52/3745f28f2972d54d7683f90276fea0d8e6b3a7e4d5c41b0707f63753c54c/bolster-0.13.6-py3-none-any.whl", hash = "sha256:835f3a9573d94b443b3a2712d4b4668b7b5f2b39e6d689fcb3cd5953d7dd00eb", size = 1094749, upload-time = "2026-12-16T17:57:25.383Z" },
 ]
 
 [[package]]
