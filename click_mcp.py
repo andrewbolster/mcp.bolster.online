@@ -161,11 +161,14 @@ def _walk_and_register(
     root_group: click.Group,
     path: list[str],
     prefix: str,
+    exclude: set[str] | frozenset[str] = frozenset(),
 ):
     """Recursively walk the Click command tree, registering leaf commands as tools."""
+    if " ".join(path) in exclude:
+        return
     if isinstance(group, click.Group):
         for name, sub in group.commands.items():
-            _walk_and_register(mcp, sub, root_group, path + [name], prefix)
+            _walk_and_register(mcp, sub, root_group, path + [name], prefix, exclude)
         return
 
     # Leaf command — register as a tool
@@ -233,7 +236,8 @@ def register_click_commands(
         mcp: The FastMCP server to register tools on.
         root: The root Click group to introspect.
         prefix: Optional prefix for all tool names (e.g. the package name).
-        exclude: Set of top-level command names to skip.
+        exclude: Commands to skip: a top-level name (``list-sources``) or a space-separated path to one
+            command or group (``rss read``).
 
     Returns:
         List of registered tool names.
@@ -242,8 +246,6 @@ def register_click_commands(
     registered: list[str] = []
 
     for name, cmd in root.commands.items():
-        if name in exclude:
-            continue
-        _walk_and_register(mcp, cmd, root, [name], prefix)
+        _walk_and_register(mcp, cmd, root, [name], prefix, exclude)
 
     return registered

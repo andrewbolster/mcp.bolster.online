@@ -719,3 +719,13 @@ class TestCorsExposedHeaders:
 
         exposed = {h.strip().lower() for h in response.headers["access-control-expose-headers"].split(",")}
         assert {"mcp-session-id", "www-authenticate"} <= exposed
+
+
+@pytest.mark.asyncio
+async def test_generic_url_fetching_rss_tool_is_not_offered():
+    """`rss read` fetches any URL a caller names, so it must not be an MCP tool; the fixed-feed rss tool stays."""
+    pytest.importorskip("bolster", reason="bolster package not installed")
+    async with Client(mcp) as client:
+        names = {t.name for t in await client.list_tools()}
+    assert "bolster_rss_read" not in names
+    assert "bolster_rss_nisra_statistics" in names
