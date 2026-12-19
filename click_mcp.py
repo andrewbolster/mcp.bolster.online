@@ -14,7 +14,10 @@ Usage:
     register_click_commands(mcp, my_cli, prefix="my")
 """
 
+import ipaddress
+import socket
 from typing import Any
+from urllib.parse import urlsplit
 
 import click
 from click.testing import CliRunner
@@ -40,10 +43,49 @@ def _is_flag(param: click.Parameter) -> bool:
     return isinstance(param, click.Option) and getattr(param, "is_flag", False)
 
 
+# Parameters that are implementation details, not useful to an LLM.
+_INTERNAL_PARAM_NAMES = {"save", "output_format", "table_deprecated"}
+
+# Parameters that name a location on the server's own filesystem (an output file, a snapshot store). A tool
+# caller must never choose one, so they are not exposed and the command's own default is used. Any parameter
+# typed as a click path or file is treated the same way, whatever it is called.
+_FILESYSTEM_PARAM_NAMES = {"output", "db_path"}
+
+# Arguments that make the server fetch a caller-supplied URL. They are accepted only for http(s) addresses
+# that resolve to public IPs.
+_URL_PARAM_NAMES = {"feed_url"}
+
+
+def _is_filesystem(param: click.Parameter) -> bool:
+    return param.name in _FILESYSTEM_PARAM_NAMES or isinstance(param.type, click.Path | click.File)
+
+
 def _is_internal(param: click.Parameter) -> bool:
-    """Skip params that are implementation details, not useful to an LLM."""
-    skip = {"save", "output_format", "table_deprecated"}
-    return param.name in skip
+    """Skip params that are implementation details or that would let a caller reach the server's filesystem."""
+    return param.name in _INTERNAL_PARAM_NAMES or _is_filesystem(param)
+
+
+def _public_url_error(value: str) -> str | None:
+    """Why a URL may not be fetched on a caller's behalf, or None if it may.
+
+    Only http(s) URLs whose host resolves exclusively to globally routable addresses pass. This checks the URL
+    supplied, not where a public host might redirect to.
+    """
+    parts = urlsplit(value)
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        return "must be an http(s) URL"
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(parts.hostname, port, proto=socket.IPPROTO_TCP)
+    except (socket.gaierror, UnicodeError):
+        return "host could not be resolved"
+    if not infos:
+        return "host could not be resolved"
+    for info in infos:
+        address = str(info[4][0]).split("%")[0]
+        if not ipaddress.ip_address(address).is_global:
+            return "must resolve to a public address"
+    return None
 
 
 def _sentinel_is_unset(value: Any) -> bool:
@@ -86,6 +128,10 @@ def _build_tool_fn(root_group: click.Group, command_path: list[str], params: lis
             val = kwargs.get(p.name)
             if val is None:
                 continue
+            if p.name in _URL_PARAM_NAMES:
+                problem = _public_url_error(str(val))
+                if problem:
+                    return f"Error: {p.name} {problem}"
             if isinstance(p, click.Argument):
                 positional_args.append(str(val))
                 continue
