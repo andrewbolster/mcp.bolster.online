@@ -1,5 +1,9 @@
 # Changelog
 
+## \[0.4.1\] - 2026-12-19
+
+- fix: stop exposing server filesystem and internal-URL parameters as tool inputs (#127)
+
 ## \[0.4.0\] - 2026-11-24
 
 - feat(facts): compact and projected results, time and date filters, grouping and a dependents query (#88)
