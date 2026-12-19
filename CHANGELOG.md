@@ -1,5 +1,9 @@
 # Changelog
 
+## \[0.4.2\] - 2026-12-19
+
+- fix: stop offering rss read as an MCP tool (#129)
+
 ## \[0.4.1\] - 2026-12-19
 
 - fix: stop exposing server filesystem and internal-URL parameters as tool inputs (#127)
