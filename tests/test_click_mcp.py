@@ -459,3 +459,57 @@ def _fake_resolver(table):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, port)) for a in addrs]
 
     return resolver
+
+
+# --- excluding one command inside a group ------------------------------------------------------------------
+
+
+def _nested_cli():
+    @click.group()
+    def cli():
+        pass
+
+    @cli.command(name="top")
+    def top():
+        """A top-level command."""
+        click.echo("top")
+
+    @cli.group(name="rss")
+    def rss():
+        """A group with one safe and one risky command."""
+
+    @rss.command(name="read")
+    @click.argument("feed_url")
+    def read(feed_url):
+        """Fetch any feed."""
+        click.echo(feed_url)
+
+    @rss.command(name="official")
+    def official():
+        """Fetch a fixed feed."""
+        click.echo("official")
+
+    return cli
+
+
+async def _tool_names(exclude):
+    server = FastMCP(name="nested")
+    register_click_commands(server, _nested_cli(), prefix="n", exclude=exclude)
+    async with Client(server) as client:
+        return {t.name for t in await client.list_tools()}
+
+
+@pytest.mark.asyncio
+async def test_exclude_accepts_a_path_to_one_command_in_a_group():
+    assert await _tool_names({"rss read"}) == {"n_top", "n_rss_official"}
+
+
+@pytest.mark.asyncio
+async def test_exclude_by_group_path_drops_the_whole_group():
+    assert await _tool_names({"rss"}) == {"n_top"}
+
+
+@pytest.mark.asyncio
+async def test_exclude_still_accepts_top_level_names_and_nothing_is_dropped_by_default():
+    assert await _tool_names({"top"}) == {"n_rss_read", "n_rss_official"}
+    assert await _tool_names(None) == {"n_top", "n_rss_read", "n_rss_official"}

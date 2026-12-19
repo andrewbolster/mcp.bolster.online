@@ -458,7 +458,8 @@ try:
 
     from click_mcp import register_click_commands
 
-    register_click_commands(mcp, _bolster_cli, prefix="bolster", exclude={"list-sources"})
+    # ``rss read`` fetches any URL the caller names (and follows redirects), so it is not offered as a tool.
+    register_click_commands(mcp, _bolster_cli, prefix="bolster", exclude={"list-sources", "rss read"})
 except ImportError:
     pass
 
