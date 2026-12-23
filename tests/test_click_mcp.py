@@ -315,3 +315,201 @@ class TestPydanticErrorUnwrapping:
 
     def test_unrelated_exceptions_are_none(self):
         assert _pydantic_error(RuntimeError("boom")) is None
+
+
+# --- parameters that would let a tool caller reach the server's filesystem or internal network -----------------
+
+
+def _risky_cli():
+    """A tiny CLI with the three shapes of risky parameter the real bolster CLI has."""
+
+    @click.group()
+    def cli():
+        pass
+
+    @cli.command(name="export")
+    @click.option("--output", "-o", type=click.Path(dir_okay=False, writable=True), help="Write to FILE")
+    @click.option("--limit", default=5)
+    def export(output, limit):
+        """Write something (to stdout unless --output is given)."""
+        if output:
+            with open(output, "w") as f:
+                f.write("written")
+            click.echo(f"wrote {output}")
+        else:
+            click.echo(f"stdout limit={limit}")
+
+    @cli.command(name="poll")
+    @click.option("--db-path", type=click.Path(dir_okay=False), help="Snapshot store location")
+    @click.option("--source", type=click.Path(), help="A path typed option that is not called output")
+    def poll(db_path, source):
+        """Poll into a snapshot store."""
+        click.echo(f"db_path={db_path} source={source}")
+
+    @cli.command(name="read")
+    @click.argument("feed_url")
+    def read(feed_url):
+        """Fetch a feed."""
+        click.echo(f"fetched {feed_url}")
+
+    return cli
+
+
+@pytest.fixture
+def risky_mcp():
+    server = FastMCP(name="risky")
+    register_click_commands(server, _risky_cli(), prefix="r")
+    return server
+
+
+@pytest.mark.asyncio
+async def test_filesystem_parameters_are_not_exposed(risky_mcp):
+    async with Client(risky_mcp) as client:
+        tools = {t.name: t for t in await client.list_tools()}
+    assert set(tools["r_export"].inputSchema["properties"]) == {"limit"}
+    assert tools["r_poll"].inputSchema.get("properties", {}) == {}
+    assert "feed_url" in tools["r_read"].inputSchema["properties"]
+
+
+@pytest.mark.asyncio
+async def test_a_caller_cannot_choose_where_a_command_writes(risky_mcp, tmp_path):
+    target = tmp_path / "pwned.txt"
+    async with Client(risky_mcp) as client:
+        try:
+            result = await client.call_tool("r_export", {"output": str(target), "limit": 3})
+        except ToolError:
+            result = None
+    assert not target.exists()
+    if result is not None:
+        assert "wrote" not in result.content[0].text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8080/feed",
+        "http://localhost/feed",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.5/feed",
+        "http://[::1]/feed",
+        "file:///etc/passwd",
+        "ftp://example.org/feed",
+        "not a url",
+    ],
+)
+async def test_url_arguments_must_be_public_http(risky_mcp, url, monkeypatch):
+    import click_mcp
+
+    monkeypatch.setattr(
+        click_mcp.socket, "getaddrinfo", _fake_resolver({"localhost": "127.0.0.1", "example.org": "93.184.216.34"})
+    )
+    async with Client(risky_mcp) as client:
+        result = await client.call_tool("r_read", {"feed_url": url})
+    assert "fetched" not in result.content[0].text
+    assert result.content[0].text.startswith("Error:")
+
+
+@pytest.mark.asyncio
+async def test_public_url_is_passed_through(risky_mcp, monkeypatch):
+    import click_mcp
+
+    monkeypatch.setattr(click_mcp.socket, "getaddrinfo", _fake_resolver({"example.org": "93.184.216.34"}))
+    async with Client(risky_mcp) as client:
+        result = await client.call_tool("r_read", {"feed_url": "https://example.org/feed.xml"})
+    assert result.content[0].text == "fetched https://example.org/feed.xml"
+
+
+@pytest.mark.asyncio
+async def test_a_hostname_with_any_private_address_is_refused(risky_mcp, monkeypatch):
+    import click_mcp
+
+    monkeypatch.setattr(
+        click_mcp.socket, "getaddrinfo", _fake_resolver({"mixed.example": ["93.184.216.34", "10.1.2.3"]})
+    )
+    async with Client(risky_mcp) as client:
+        result = await client.call_tool("r_read", {"feed_url": "https://mixed.example/feed"})
+    assert result.content[0].text.startswith("Error:")
+
+
+@pytest.mark.asyncio
+async def test_unresolvable_host_is_refused(risky_mcp, monkeypatch):
+    import click_mcp
+
+    monkeypatch.setattr(click_mcp.socket, "getaddrinfo", _fake_resolver({}))
+    async with Client(risky_mcp) as client:
+        result = await client.call_tool("r_read", {"feed_url": "https://nowhere.invalid/feed"})
+    assert result.content[0].text.startswith("Error:")
+
+
+def _fake_resolver(table):
+    import socket
+
+    def resolver(host, port, *args, **kwargs):
+        if host in table:
+            addrs = table[host] if isinstance(table[host], list) else [table[host]]
+        else:
+            try:
+                import ipaddress
+
+                ipaddress.ip_address(host.strip("[]"))
+                addrs = [host.strip("[]")]
+            except ValueError as exc:
+                raise socket.gaierror("unknown host") from exc
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, port)) for a in addrs]
+
+    return resolver
+
+
+# --- excluding one command inside a group ------------------------------------------------------------------
+
+
+def _nested_cli():
+    @click.group()
+    def cli():
+        pass
+
+    @cli.command(name="top")
+    def top():
+        """A top-level command."""
+        click.echo("top")
+
+    @cli.group(name="rss")
+    def rss():
+        """A group with one safe and one risky command."""
+
+    @rss.command(name="read")
+    @click.argument("feed_url")
+    def read(feed_url):
+        """Fetch any feed."""
+        click.echo(feed_url)
+
+    @rss.command(name="official")
+    def official():
+        """Fetch a fixed feed."""
+        click.echo("official")
+
+    return cli
+
+
+async def _tool_names(exclude):
+    server = FastMCP(name="nested")
+    register_click_commands(server, _nested_cli(), prefix="n", exclude=exclude)
+    async with Client(server) as client:
+        return {t.name for t in await client.list_tools()}
+
+
+@pytest.mark.asyncio
+async def test_exclude_accepts_a_path_to_one_command_in_a_group():
+    assert await _tool_names({"rss read"}) == {"n_top", "n_rss_official"}
+
+
+@pytest.mark.asyncio
+async def test_exclude_by_group_path_drops_the_whole_group():
+    assert await _tool_names({"rss"}) == {"n_top"}
+
+
+@pytest.mark.asyncio
+async def test_exclude_still_accepts_top_level_names_and_nothing_is_dropped_by_default():
+    assert await _tool_names({"top"}) == {"n_rss_read", "n_rss_official"}
+    assert await _tool_names(None) == {"n_top", "n_rss_read", "n_rss_official"}
